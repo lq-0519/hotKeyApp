@@ -8,8 +8,8 @@ final class HotKeyManager {
 
     static let shared = HotKeyManager()
 
-    /// 命中回调:参数为该热键对应的 binding id。
-    var onHotKey: ((String) -> Void)?
+    /// 命中回调：传递绑定标识和系统记录的按键时间，用于测量按键到前台切换的耗时。
+    var onHotKey: ((String, TimeInterval) -> Void)?
 
     /// 已注册的热键引用,便于注销。
     private struct Registered {
@@ -30,6 +30,7 @@ final class HotKeyManager {
 
     // MARK: - 安装 EventHandler
 
+    /// 在应用事件入口监听系统热键，并检查安装结果，保证注册失败时能向调用方报告。
     private func installHandlerIfNeeded() {
         guard !handlerInstalled else { return }
 
@@ -39,7 +40,7 @@ final class HotKeyManager {
         // C 回调:通过 userData 拿到 self,再取出 hotKeyID 路由。
         let selfPtr = Unmanaged.passUnretained(self).toOpaque()
 
-        InstallEventHandler(
+        let status = InstallEventHandler(
             GetApplicationEventTarget(),
             { (_, eventRef, userData) -> OSStatus in
                 guard let eventRef = eventRef, let userData = userData else {
@@ -59,7 +60,10 @@ final class HotKeyManager {
                     &hkID
                 )
                 guard status == noErr else { return status }
-                manager.dispatch(hotKeyRawID: hkID.id)
+                guard hkID.signature == manager.signature else {
+                    return OSStatus(eventNotHandledErr)
+                }
+                manager.dispatch(hotKeyRawID: hkID.id, eventTime: GetEventTime(eventRef))
                 return noErr
             },
             1,
@@ -67,16 +71,20 @@ final class HotKeyManager {
             selfPtr,
             nil
         )
-        handlerInstalled = true
+        handlerInstalled = status == noErr
+        if !handlerInstalled {
+            NSLog("[hotKeyApp] 安装热键处理器失败 status=\(status)")
+        }
     }
 
-    /// 主线程分发到业务回调。
-    private func dispatch(hotKeyRawID: UInt32) {
+    /// Carbon 在主线程回调时立即处理热键，保留当前系统按键上下文和原始事件时间。
+    /// 不依赖松开通知维护按住状态，防止遗漏通知后阻塞后续按键。
+    private func dispatch(hotKeyRawID: UInt32, eventTime: TimeInterval) {
         guard let reg = registered[hotKeyRawID] else { return }
         let bindingID = reg.bindingID
-        DispatchQueue.main.async { [weak self] in
-            self?.onHotKey?(bindingID)
-        }
+        NSLog("[hotKeyApp] 热键命中 binding=%@ event_delay_ms=%.2f main=%d",
+              bindingID, (GetCurrentEventTime() - eventTime) * 1000, Thread.isMainThread)
+        onHotKey?(bindingID, eventTime)
     }
 
     // MARK: - 注册 / 注销
@@ -87,6 +95,7 @@ final class HotKeyManager {
     func reload(bindings: [Binding]) -> [String] {
         installHandlerIfNeeded()
         unregisterAll()
+        guard handlerInstalled else { return bindings.map(\.id) }
 
         var failed: [String] = []
         for binding in bindings {
@@ -123,6 +132,7 @@ final class HotKeyManager {
         return true
     }
 
+    /// 注销全部热键并清空注册记录，保证配置重载时旧绑定不再参与事件路由。
     func unregisterAll() {
         for (_, reg) in registered {
             UnregisterEventHotKey(reg.ref)

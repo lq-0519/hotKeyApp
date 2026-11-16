@@ -27,8 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         // 4) 热键命中处理
-        HotKeyManager.shared.onHotKey = { [weak self] bindingID in
-            self?.handleHotKey(bindingID: bindingID)
+        HotKeyManager.shared.onHotKey = { [weak self] bindingID, eventTime in
+            self?.handleHotKey(bindingID: bindingID, eventTime: eventTime)
         }
 
         // 5) 首次加载热键
@@ -55,12 +55,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func handleHotKey(bindingID: String) {
+    /// 按绑定查找目标，并把原始按键时间传到切换逻辑，供实际进入前台时统计延迟。
+    private func handleHotKey(bindingID: String, eventTime: TimeInterval) {
         let cfg = ConfigStore.shared.config
         guard let binding = cfg.bindings.first(where: { $0.id == bindingID }) else {
             return
         }
-        AppLauncher.shared.handle(binding: binding, toggleEnabled: cfg.toggleEnabled)
+        AppLauncher.shared.handle(binding: binding, toggleEnabled: cfg.toggleEnabled,
+                                  eventTime: eventTime)
     }
 
     func applicationWillTerminate(_ notification: Notification) {

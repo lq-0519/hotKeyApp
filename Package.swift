@@ -12,6 +12,7 @@ let package = Package(
             path: "Sources/hotKeyApp",
             linkerSettings: [
                 .linkedFramework("AppKit"),
+                .linkedFramework("ApplicationServices"),
                 .linkedFramework("Carbon"),
                 .linkedFramework("ServiceManagement")
             ]
