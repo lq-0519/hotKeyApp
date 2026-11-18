@@ -38,7 +38,7 @@ final class BindingEditSheet: NSWindowController {
 
         let nameLabel = NSTextField(labelWithString: "名称:")
         nameField = NSTextField(string: binding?.name ?? "")
-        nameField.placeholderString = "例如:打开 Safari"
+        nameField.placeholderString = "例如：切换到 Safari"
 
         let keyLabel = NSTextField(labelWithString: "快捷键:")
         recorder = ShortcutRecorderView(keyCombo: binding?.keyCombo)

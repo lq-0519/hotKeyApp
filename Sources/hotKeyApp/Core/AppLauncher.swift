@@ -2,8 +2,8 @@ import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
 
-/// 负责:打开未运行的 App、激活已运行的 App、toggle 切回上一个 App。
-/// 同时监听前台 App 变化以维护「上一个前台 App」。
+/// 激活已运行的目标应用，或切回上一个前台应用。
+/// 监听前台应用变化，维护切回所需的应用历史。
 final class AppLauncher {
 
     static let shared = AppLauncher()
@@ -62,32 +62,22 @@ final class AppLauncher {
 
     // MARK: - 处理一次快捷键命中
 
-    /// 根据绑定执行打开、激活或切回，并记录按键投递到系统前台通知的耗时。
+    /// 仅处理已运行的目标应用。目标未运行时直接返回，保留当前窗口和前台切换记录。
+    /// 目标已运行时按配置激活或切回，并记录按键投递到系统前台通知的耗时。
     func handle(binding: Binding, toggleEnabled: Bool, eventTime: TimeInterval) {
+        guard let running = runningApp(for: binding.target) else { return }
         pendingActivation = nil
         rememberFrontWindow()
-        let target = binding.target
 
-        // 先尝试找到正在运行的目标实例。
-        if let running = runningApp(for: target) {
-            let isFront = running.isActive
-
-            if isFront {
-                // 已在最前台
-                if toggleEnabled, let prev = previousFrontApp,
-                   prev.processIdentifier != running.processIdentifier,
-                   !prev.isTerminated {
-                    restorePreviousApplication(prev, eventTime: eventTime)
-                }
-                // toggle 关闭时:什么都不做
-            } else {
-                activate(running, eventTime: eventTime)
+        if running.isActive {
+            if toggleEnabled, let prev = previousFrontApp,
+               prev.processIdentifier != running.processIdentifier,
+               !prev.isTerminated {
+                restorePreviousApplication(prev, eventTime: eventTime)
             }
-            return
+        } else {
+            activate(running, eventTime: eventTime)
         }
-
-        // 未运行 → 打开
-        launch(target: target)
     }
 
     // MARK: - 定位运行中的 App
@@ -151,51 +141,19 @@ final class AppLauncher {
         }
     }
 
+    /// 按应用标识或应用包路径匹配有效进程，跳过已退出但尚留在系统列表中的实例。
     private func runningApp(for target: AppTarget) -> NSRunningApplication? {
         // 1) 优先用 bundle id
         if let bid = target.bundleIdentifier, !bid.isEmpty {
             let matches = NSRunningApplication
                 .runningApplications(withBundleIdentifier: bid)
-            if let first = matches.first { return first }
+            if let first = matches.first(where: { !$0.isTerminated }) { return first }
         }
         // 2) 回退:按可执行 bundleURL 路径匹配
         if let path = target.path, !path.isEmpty {
             let url = URL(fileURLWithPath: path)
             for app in NSWorkspace.shared.runningApplications {
-                if app.bundleURL == url { return app }
-            }
-        }
-        return nil
-    }
-
-    // MARK: - 打开未运行的 App
-
-    private func launch(target: AppTarget) {
-        let url = resolveAppURL(for: target)
-        guard let appURL = url else {
-            NSLog("[hotKeyApp] 找不到目标 App: \(target)")
-            return
-        }
-        let config = NSWorkspace.OpenConfiguration()
-        config.activates = true
-        NSWorkspace.shared.openApplication(at: appURL, configuration: config) { _, error in
-            if let error = error {
-                NSLog("[hotKeyApp] 打开 App 失败: \(error)")
-            }
-        }
-    }
-
-    /// 解析目标 App 的磁盘 URL:优先 bundle id,回退 path。
-    private func resolveAppURL(for target: AppTarget) -> URL? {
-        if let bid = target.bundleIdentifier, !bid.isEmpty,
-           let url = NSWorkspace.shared
-            .urlForApplication(withBundleIdentifier: bid) {
-            return url
-        }
-        if let path = target.path, !path.isEmpty {
-            let url = URL(fileURLWithPath: path)
-            if FileManager.default.fileExists(atPath: path) {
-                return url
+                if !app.isTerminated, app.bundleURL == url { return app }
             }
         }
         return nil
