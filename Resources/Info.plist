@@ -9,9 +9,9 @@
     <key>CFBundleIdentifier</key>
     <string>com.hotkeyapp.launcher</string>
     <key>CFBundleVersion</key>
-    <string>11</string>
+    <string>12</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.1.9</string>
+    <string>1.1.10</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleExecutable</key>

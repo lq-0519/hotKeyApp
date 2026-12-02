@@ -132,10 +132,12 @@ final class AppLauncher {
                        eventTime: TimeInterval, restoreFrontmost: Bool) {
         let pid = app.processIdentifier
         pendingActivation = (pid, eventTime)
-        if let window, !window.isOnScreen, window.switchToSpace(of: pid) {
-            pendingWindowSwitch = (bindingID, pid, window.id, eventTime)
-            window.raise()
-            NSLog("[hotKeyApp] 请求切换到窗口所在桌面 app=%@ window=%u", app.bundleIdentifier ?? "", window.id)
+        // 跨桌面和前台应用焦点缺失时，均按窗口标识显式请求键盘焦点。
+        if let window, (!window.isOnScreen || app.isActive), window.focus(in: pid) {
+            if !window.isOnScreen {
+                pendingWindowSwitch = (bindingID, pid, window.id, eventTime)
+            }
+            NSLog("[hotKeyApp] 请求激活目标窗口 app=%@ window=%u", app.bundleIdentifier ?? "", window.id)
             return
         }
         // 普通的同桌面切入直接激活应用；切回或修复已在前台的窗口焦点时才需要额外置前。
